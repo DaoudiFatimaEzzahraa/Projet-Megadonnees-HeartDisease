@@ -1,0 +1,406 @@
+% Rapport Projet Mégadonnées -- Groupe 3 (Heart Disease Cleveland UCI)
+% Compilation conseillée : pdfLaTeX + BibTeX.
+% Dans Overleaf : importer également le dossier figures/ (01_eda.png, etc.).
+% La bibliographie est créée automatiquement par le bloc filecontents ci-dessous ;
+% si besoin, copier son contenu dans un fichier séparé references.bib.
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{amsmath,amssymb}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{url}
+\usepackage{filecontents}
+
+\graphicspath{{figures/}}
+\captionsetup{font=small,labelfont=bf}
+\setlist[itemize]{leftmargin=1.2em,itemsep=2pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.4em,itemsep=2pt,topsep=2pt}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black}
+
+\begin{filecontents*}[overwrite]{references.bib}
+@article{detrano1989,
+  author  = {Detrano, Robert and Janosi, Andras and Steinbrunn, Walter and Pfisterer, Matthias and Schmid, Johann-Jakob and Sandler, Sergio and Guppy, Kern H. and Lee, Stella and Froelicher, Victor},
+  title   = {International application of a new probability algorithm for the diagnosis of coronary artery disease},
+  journal = {American Journal of Cardiology},
+  year    = {1989},
+  volume  = {64},
+  number  = {5},
+  pages   = {304--310}
+}
+@misc{uciheart,
+  author       = {Janosi, Andras and Steinbrunn, Walter and Pfisterer, Matthias and Detrano, Robert},
+  title        = {Heart Disease},
+  year         = {1988},
+  howpublished = {UCI Machine Learning Repository},
+  note         = {DOI: 10.24432/C52P4X}
+}
+@book{breiman1984,
+  author    = {Breiman, Leo and Friedman, Jerome H. and Olshen, Richard A. and Stone, Charles J.},
+  title     = {Classification and Regression Trees},
+  publisher = {Wadsworth},
+  year      = {1984}
+}
+@book{jolliffe2002,
+  author    = {Jolliffe, Ian T.},
+  title     = {Principal Component Analysis},
+  edition   = {2},
+  publisher = {Springer},
+  year      = {2002}
+}
+@book{cover2006,
+  author    = {Cover, Thomas M. and Thomas, Joy A.},
+  title     = {Elements of Information Theory},
+  edition   = {2},
+  publisher = {Wiley},
+  year      = {2006}
+}
+@article{pedregosa2011,
+  author  = {Pedregosa, Fabian and others},
+  title   = {Scikit-learn: Machine Learning in {P}ython},
+  journal = {Journal of Machine Learning Research},
+  volume  = {12},
+  pages   = {2825--2830},
+  year    = {2011}
+}
+@misc{spark,
+  author       = {{Apache Software Foundation}},
+  title        = {Apache Spark: Unified Analytics Engine for Big Data},
+  year         = {2024},
+  howpublished = {\url{https://spark.apache.org/}}
+}
+\end{filecontents*}
+
+\title{\textbf{Classification de la maladie coronarienne sur le jeu Cleveland UCI}\\[2mm]
+\large Projet Mégadonnées -- Groupe 3\\[1mm]
+\large Pipeline Spark ML : prétraitement, PCA, information mutuelle, Naive Bayes et CART}
+\author{Groupe 3}
+\date{Année universitaire 2026--2027}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Ce rapport présente la classification binaire de patients sains ou atteints de maladie coronarienne à partir du jeu de données \emph{Heart Disease Cleveland} (297 patients, 13 variables). La chaîne imposée est respectée de bout en bout avec Apache Spark MLlib : imputation médiane, encodage one-hot, standardisation, analyse en composantes principales (PCA), sélection par information mutuelle, puis classification par Naive Bayes et arbre de décision CART, avec une baseline majoritaire. Les hyperparamètres sont réglés par validation croisée stratifiée à 5 plis et un jeu de test séparé de 20\,\% est conservé. La métrique principale est le rappel de la classe « malade », complété par le F1. Le modèle retenu sur le F1 de validation croisée est Naive Bayes sur les variables brutes (F1 CV $=0{,}823$) ; sur le test, il atteint un rappel de $0{,}762$, un F1 de $0{,}821$ et une AUC de $0{,}949$. L'analyse multi-graines montre cependant que CART après PCA obtient le meilleur rappel moyen ($0{,}842\pm0{,}133$), au prix d'une variance plus élevée. Une validation externe complémentaire sur les jeux hongrois et suisse est présentée : le modèle bat la baseline sur le jeu hongrois (accuracy $83{,}0\,\%$ contre $63{,}9\,\%$), mais pas sur le jeu suisse, très déséquilibré ($93{,}5\,\%$ de malades). Ces résultats illustrent l'importance du rappel, de la variabilité d'échantillonnage et du décalage de distribution.
+\end{abstract}
+
+\noindent\textbf{Mots-clés :} maladie coronarienne, Spark MLlib, PCA, information mutuelle, Naive Bayes, CART, rappel, validation croisée, validation externe.
+
+\section{Introduction}
+
+Les maladies cardiovasculaires constituent l'une des principales causes de mortalité dans le monde. L'aide au diagnostic à partir de variables cliniques simples (âge, pression artérielle, cholestérol, résultat d'électrocardiogramme, etc.) est un problème de classification binaire classique, mais dont l'évaluation doit être adaptée au contexte médical. Dans ce cadre, un faux négatif -- un patient malade prédit sain -- est généralement plus grave qu'un faux positif, car il retarde la prise en charge. Le \textbf{rappel} de la classe « malade » et le \textbf{F1}, qui combine rappel et précision, sont donc les métriques principales retenues par le sujet.
+
+L'objectif de ce projet est de construire une chaîne complète et reproductible avec Apache Spark MLlib sur le jeu \emph{Heart Disease Cleveland} \cite{uciheart,detrano1989}. Les contributions sont les suivantes :
+\begin{itemize}
+  \item une analyse exploratoire du jeu de données et une justification des choix de prétraitement ;
+  \item un pipeline Spark ajusté uniquement sur le train, avec imputation, one-hot, standardisation, PCA et sélection par information mutuelle ;
+  \item une comparaison systématique de Naive Bayes et CART sur quatre représentations (variables brutes, standardisées, PCA, PCA + information mutuelle) et une baseline majoritaire ;
+  \item un réglage par validation croisée stratifiée à 5 plis et une évaluation sur un test séparé, complétés par une étude de robustesse sur 5 découpages ;
+  \item une validation externe sur les jeux hongrois et suisse, avec contrôle de l'absence de fuite de la cible.
+\end{itemize}
+
+Le reste du rapport est organisé comme suit. La section~\ref{sec:dataset} décrit le jeu de données. La section~\ref{sec:methodo} présente la méthodologie. La section~\ref{sec:resultats} donne les résultats. La section~\ref{sec:discussion} discute l'effet de chaque étape, les limites et les pistes d'amélioration. La section~\ref{sec:conclusion} conclut.
+
+\section{Description du jeu de données}\label{sec:dataset}
+
+\subsection{Source et dimensions}
+
+Le jeu utilisé est la version Kaggle du jeu UCI \emph{Heart Disease Cleveland} \cite{uciheart}. Il contient $n=297$ patients et $13$ variables explicatives, auxquelles s'ajoute la cible binaire \texttt{condition} (0 = sain, 1 = malade). La version utilisée ne contient aucune valeur manquante, ce qui signifie que l'imputation demandée par le sujet est sans effet numérique ici ; elle est néanmoins conservée dans le pipeline pour respecter la chaîne imposée et pour préparer la validation externe, où des valeurs manquantes sont présentes.
+
+La distribution des classes est presque équilibrée : $160$ patients sains ($53{,}9\,\%$) et $137$ patients malades ($46{,}1\,\%$). Une baseline qui prédit toujours la classe majoritaire obtient donc une accuracy d'environ $54\,\%$, mais un rappel et un F1 nuls pour la classe malade. Le tableau~\ref{tab:variables} décrit les variables utilisées.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+Variable & Type & Description / codage \\
+\midrule
+\texttt{age}      & Num. & Âge (années) \\
+\texttt{sex}      & Cat. & 0 = femme, 1 = homme \\
+\texttt{cp}       & Cat. & Douleur thoracique : 0 typique, 1 atypique, 2 non angineuse, 3 asymptomatique \\
+\texttt{trestbps} & Num. & Pression artérielle au repos (mm Hg) \\
+\texttt{chol}     & Num. & Cholestérol sérique (mg/dl) \\
+\texttt{fbs}      & Cat. & Glycémie à jeun $>120$ mg/dl : 0/1 \\
+\texttt{restecg}  & Cat. & ECG au repos : 0 normal, 1 anomalie ST-T, 2 hypertrophie ventriculaire gauche \\
+\texttt{thalach}  & Num. & Fréquence cardiaque maximale atteinte \\
+\texttt{exang}    & Cat. & Angine induite par l'effort : 0/1 \\
+\texttt{oldpeak}  & Num. & Dépression du segment ST induite par l'effort \\
+\texttt{slope}    & Cat. & Pente du segment ST : 0 montante, 1 plate, 2 descendante \\
+\texttt{ca}       & Cat. & Nombre de vaisseaux principaux colorés (0--3) \\
+\texttt{thal}     & Cat. & Thalassémie : 0 normal, 1 défaut fixe, 2 défaut réversible \\
+\texttt{condition}& Cible & 0 = sain, 1 = malade \\
+\bottomrule
+\end{tabularx}
+\caption{Variables du jeu Cleveland (version Kaggle, 297 patients, 14 colonnes).}
+\label{tab:variables}
+\end{table}
+
+\subsection{Analyse exploratoire}
+
+La figure~\ref{fig:eda} présente la matrice de corrélation. Les variables les plus associées à la maladie sont \texttt{thal} ($r=0{,}521$), \texttt{ca} ($0{,}463$), \texttt{oldpeak} ($0{,}424$), \texttt{exang} ($0{,}421$), \texttt{cp} ($0{,}409$) et \texttt{slope} ($0{,}333$), tandis que \texttt{thalach} est corrélée négativement ($-0{,}424$). Les variables \texttt{chol} ($0{,}080$) et \texttt{fbs} ($0{,}003$) sont très peu corrélées à la cible dans cet échantillon. Ces observations justifient l'usage de méthodes capables de capter des relations non linéaires (arbre CART) et de réduire la dimension (PCA), tout en conservant une sélection supervisée par information mutuelle.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.70\textwidth]{01_eda.png}
+\caption{Matrice de corrélation du jeu Cleveland. La cible \texttt{condition} est la dernière colonne.}
+\label{fig:eda}
+\end{figure}
+
+\section{Méthodologie}\label{sec:methodo}
+
+\subsection{Découpage et prévention de la fuite de données}
+
+Le découpage est réalisé avant tout prétraitement : $80\,\%$ des patients forment le train ($251$ patients : $135$ sains et $116$ malades) et $20\,\%$ le test ($46$ patients : $25$ sains et $21$ malades). Le découpage est stratifié sur la cible. Pour la validation croisée, une colonne \texttt{fold} répartit chaque classe équitablement entre les $5$ plis, ce qui rend la validation croisée stratifiée. Toutes les étapes de prétraitement, de PCA et de sélection sont ajustées (\texttt{fit}) sur le train uniquement, puis appliquées au test. Le test n'intervient ni dans le choix du modèle ni dans le réglage des hyperparamètres.
+
+\subsection{Prétraitement avec Spark ML}
+
+Le prétraitement suit la chaîne imposée et est implémenté sous forme de \texttt{Pipeline} Spark :
+\begin{enumerate}
+  \item \textbf{Imputation} : \texttt{Imputer} de stratégie médiane sur les variables numériques (\texttt{age}, \texttt{trestbps}, \texttt{chol}, \texttt{thalach}, \texttt{oldpeak}).
+  \item \textbf{Encodage one-hot} : \texttt{StringIndexer} puis \texttt{OneHotEncoder} sur les variables catégorielles (\texttt{sex}, \texttt{cp}, \texttt{fbs}, \texttt{restecg}, \texttt{exang}, \texttt{slope}, \texttt{ca}, \texttt{thal}).
+  \item \textbf{Assemblage et standardisation} : \texttt{VectorAssembler} puis \texttt{StandardScaler} (moyenne 0, écart-type 1).
+\end{enumerate}
+Après one-hot, le vecteur de variables contient $36$ dimensions. Pour Naive Bayes, qui exige des valeurs non négatives dans MLlib, un \texttt{MinMaxScaler} supplémentaire est ajusté sur le train pour ramener chaque représentation dans $[0,1]$ ; le test est tronqué aux mêmes bornes. Ce choix est nécessaire pour le Naive Bayes multinomial de Spark.
+
+\subsection{Extraction de caractéristiques : PCA}
+
+La PCA \cite{jolliffe2002} est appliquée aux variables standardisées. Le nombre de composantes est choisi sur le train comme le plus petit $k$ tel que la variance expliquée cumulée atteigne $90\,\%$. Le résultat retenu est $k=16$ composantes sur $36$, qui expliquent $92{,}5\,\%$ de la variance (figure~\ref{fig:pca}). La PCA est non supervisée : elle conserve la variance globale, pas nécessairement l'information discriminante pour la maladie.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.60\textwidth]{02_pca_variance.png}
+\caption{Variance expliquée cumulée de la PCA ; le seuil de $90\,\%$ est atteint avec $16$ composantes.}
+\label{fig:pca}
+\end{figure}
+
+\subsection{Sélection de caractéristiques : information mutuelle}
+
+MLlib ne fournit pas d'implémentation de l'information mutuelle. Conformément à l'autorisation du sujet, elle est calculée avec \texttt{scikit-learn} (\texttt{mutual\_info\_classif}) \cite{pedregosa2011} sur le train uniquement, puis la sélection est réinjectée dans Spark avec \texttt{VectorSlicer}. L'information mutuelle \cite{cover2006} mesure la dépendance, y compris non linéaire, entre chaque composante et la cible. On conserve la moitié des composantes, soit $8$ sur $16$ : les indices retenus sont $[0,1,4,5,10,13,14,15]$. Cette étape réduit la dimension et doit être évaluée à la fois sur la performance et sur la stabilité. La figure~\ref{fig:mi} présente le score de chaque composante ; les composantes retenues y sont mises en évidence.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\textwidth]{03_information_mutuelle.png}
+\caption{Information mutuelle de chaque composante principale vis-à-vis de la cible (calculée sur le train). En bleu, les $8$ composantes retenues.}
+\label{fig:mi}
+\end{figure}
+
+\subsection{Classification et réglage des hyperparamètres}
+
+Quatre représentations sont comparées pour mesurer l'effet de chaque étape :
+\begin{itemize}
+  \item \textbf{Brutes} : variables après one-hot, sans standardisation ;
+  \item \textbf{Standardisées} : toutes les variables, standardisées ;
+  \item \textbf{PCA} : $16$ composantes principales ;
+  \item \textbf{PCA + MI} : $8$ composantes retenues par information mutuelle.
+\end{itemize}
+
+Deux classifieurs sont utilisés, conformément au sujet :
+\begin{itemize}
+  \item \textbf{Naive Bayes} multinomial implémenté dans Spark MLlib \cite{spark}, avec une grille de lissage $\alpha\in\{0{,}1;0{,}5;1;2\}$ ;
+  \item \textbf{Arbre de décision CART} \cite{breiman1984}, impureté de Gini, avec \texttt{maxDepth} $\in\{2,3,5,7\}$ et \texttt{minInstancesPerNode} $\in\{1,5\}$.
+\end{itemize}
+
+Le réglage utilise \texttt{CrossValidator} à $5$ plis stratifiés et \texttt{ParamGridBuilder}. Le critère de sélection est le \textbf{F1 de la classe malade} en validation croisée. Une baseline qui prédit toujours la classe majoritaire du train est ajoutée comme référence. Le modèle choisi est ensuite évalué une seule fois sur le test.
+
+\subsection{Métriques d'évaluation}
+
+Pour la classe positive (malade), on note $TP$, $TN$, $FP$ et $FN$ les effectifs de la matrice de confusion. Les métriques reportées sont :
+\begin{equation}
+\text{Rappel}=\frac{TP}{TP+FN},\qquad
+\text{Spécificité}=\frac{TN}{TN+FP},\qquad
+\text{Précision}=\frac{TP}{TP+FP},\qquad
+F_1=\frac{2\,TP}{2\,TP+FP+FN}.
+\end{equation}
+L'accuracy et l'AUC ROC sont également reportées. Le rappel et le F1 sont les métriques principales du groupe. La matrice de confusion est systématiquement examinée, car elle rend visibles les faux négatifs.
+
+\subsection{Validation externe complémentaire}
+
+En complément du test Cleveland, une validation externe a été menée sur les jeux \emph{Hungarian} ($n=294$) et \emph{Switzerland} ($n=123$). Le protocole est volontairement conservateur : la colonne cible est retirée avant toute prédiction et n'est réutilisée qu'après coup pour calculer les métriques. Les variables sont alignées sur le codage de Cleveland, les séparateurs et en-têtes sont détectés automatiquement, et les valeurs manquantes sont traitées par une politique choisie sans utiliser les étiquettes externes (choix par validation croisée Cleveland, à partir des taux de valeurs manquantes). Un contrôle vérifie qu'aucune ligne externe n'est identique à une ligne de Cleveland. Le modèle final utilisé pour cette partie est un CART après PCA (\texttt{maxDepth}=2, \texttt{minInstancesPerNode}=5), avec un seuil de décision calibré sur Cleveland. Le jeu \emph{VA Long Beach} n'était pas disponible ; cette limite est discutée en section~\ref{sec:discussion}.
+
+\section{Résultats}\label{sec:resultats}
+
+\subsection{Résultats sur le découpage de référence}
+
+Le tableau~\ref{tab:single} présente les résultats du découpage de référence (graine 42). La baseline majoritaire obtient une accuracy de $0{,}543$ mais un rappel et un F1 nuls : elle ne détecte aucun malade. Tous les modèles la battent donc sur les métriques principales.
+
+Le modèle choisi sur le F1 de validation croisée est \textbf{Naive Bayes sur les variables brutes} (F1 CV $=0{,}823$). Sur le test, il obtient une accuracy de $0{,}848$, une précision de $0{,}889$, un rappel de $0{,}762$, un F1 de $0{,}821$ et une AUC de $0{,}949$. Il ne commet que $7$ erreurs sur $46$ patients, mais ces erreurs incluent $5$ faux négatifs sur $21$ malades. Sa matrice de confusion est :
+\begin{equation}
+\begin{pmatrix}
+23 & 2\\
+5 & 16
+\end{pmatrix},
+\end{equation}
+où les lignes sont les classes réelles (0 puis 1) et les colonnes les classes prédites. CART après PCA obtient un meilleur rappel sur ce découpage ($0{,}810$) et un meilleur F1 ($0{,}850$), mais une AUC plus faible ($0{,}865$). CART après PCA + MI a un F1 CV légèrement supérieur ($0{,}794$) mais un rappel test identique ($0{,}810$) et une précision plus faible ($0{,}773$).
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lllcccccc}
+\toprule
+Jeu de variables & Modèle & Réglage & F1 CV & Acc. & Préc. & Rappel & F1 & AUC \\
+\midrule
+-- & Baseline & classe majoritaire & -- & 0,543 & 0,000 & 0,000 & 0,000 & -- \\
+Brutes & Naive Bayes & $\alpha=0{,}1$ & 0,823 & 0,848 & 0,889 & 0,762 & 0,821 & 0,949 \\
+Brutes & CART & profondeur 3, minInst 1 & 0,727 & 0,783 & 0,867 & 0,619 & 0,722 & 0,729 \\
+Standardisées & Naive Bayes & $\alpha=0{,}1$ & 0,823 & 0,848 & 0,889 & 0,762 & 0,821 & 0,949 \\
+Standardisées & CART & profondeur 3, minInst 1 & 0,727 & 0,783 & 0,867 & 0,619 & 0,722 & 0,729 \\
+PCA & Naive Bayes & $\alpha=0{,}1$ & 0,673 & 0,739 & 1,000 & 0,429 & 0,600 & 0,928 \\
+PCA & CART & profondeur 2, minInst 1 & 0,788 & 0,870 & 0,895 & 0,810 & 0,850 & 0,865 \\
+PCA + MI & Naive Bayes & $\alpha=0{,}1$ & 0,609 & 0,717 & 1,000 & 0,381 & 0,552 & 0,882 \\
+PCA + MI & CART & profondeur 7, minInst 5 & 0,794 & 0,804 & 0,773 & 0,810 & 0,791 & 0,870 \\
+\bottomrule
+\end{tabular}
+\caption{Résultats du découpage de référence (graine 42, test de 46 patients). Le modèle choisi est Naive Bayes sur les variables brutes.}
+\label{tab:single}
+\end{table}
+
+La figure~\ref{fig:confusion} donne les matrices de confusion correspondantes ; elle permet de visualiser directement les faux négatifs, qui sont l'enjeu principal en contexte médical.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{04_matrices_confusion.png}
+\caption{Matrices de confusion des $8$ combinaisons (Naive Bayes et CART sur les $4$ représentations). La baseline prédit toujours « sain ».}
+\label{fig:confusion}
+\end{figure}
+
+\subsection{Robustesse sur 5 découpages}
+
+Avec seulement $46$ patients dans le test, un seul patient modifie le rappel de près de $5$ points. Pour éviter de conclure sur un découpage unique, toute la chaîne (découpage, prétraitement, PCA, information mutuelle, réglage, test) est rejouée avec $5$ graines : $42$, $7$, $21$, $99$ et $123$. Le tableau~\ref{tab:multi} donne la moyenne $\pm$ l'écart-type.
+
+Le résultat est plus nuancé que sur le découpage unique. Naive Bayes sur les variables brutes garde le meilleur F1 moyen ($0{,}783\pm0{,}070$) et la meilleure AUC ($0{,}922\pm0{,}027$), avec un rappel moyen de $0{,}799\pm0{,}115$. CART après PCA obtient le \textbf{meilleur rappel moyen} ($0{,}842\pm0{,}133$) et un F1 moyen équivalent ($0{,}784\pm0{,}079$), mais une AUC plus faible ($0{,}839\pm0{,}062$) et une variance plus élevée. CART après PCA + MI est très proche de CART après PCA ($0{,}834\pm0{,}125$ de rappel, $0{,}784\pm0{,}073$ de F1). La PCA dégrade nettement Naive Bayes (rappel $0{,}518\pm0{,}136$), alors qu'elle améliore CART (rappel $0{,}727\pm0{,}122$ sans PCA contre $0{,}842\pm0{,}133$ avec PCA). La standardisation ne change rien pour Naive Bayes et CART, mais elle est indispensable avant la PCA.
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llcccc}
+\toprule
+Jeu de variables & Modèle & Rappel & F1 & AUC & Accuracy \\
+\midrule
+-- & Baseline & $0{,}000\pm0{,}000$ & $0{,}000\pm0{,}000$ & -- & $0{,}555\pm0{,}051$ \\
+Brutes & Naive Bayes & $0{,}799\pm0{,}115$ & $0{,}783\pm0{,}070$ & $0{,}922\pm0{,}027$ & $0{,}807\pm0{,}059$ \\
+Brutes & CART & $0{,}727\pm0{,}122$ & $0{,}703\pm0{,}077$ & $0{,}772\pm0{,}078$ & $0{,}731\pm0{,}070$ \\
+Standardisées & Naive Bayes & $0{,}799\pm0{,}115$ & $0{,}783\pm0{,}070$ & $0{,}922\pm0{,}027$ & $0{,}807\pm0{,}059$ \\
+Standardisées & CART & $0{,}727\pm0{,}122$ & $0{,}703\pm0{,}077$ & $0{,}772\pm0{,}078$ & $0{,}731\pm0{,}070$ \\
+PCA & Naive Bayes & $0{,}518\pm0{,}136$ & $0{,}657\pm0{,}101$ & $0{,}917\pm0{,}036$ & $0{,}766\pm0{,}064$ \\
+PCA & CART & $0{,}842\pm0{,}133$ & $0{,}784\pm0{,}079$ & $0{,}839\pm0{,}062$ & $0{,}796\pm0{,}074$ \\
+PCA + MI & Naive Bayes & $0{,}468\pm0{,}147$ & $0{,}613\pm0{,}119$ & $0{,}902\pm0{,}034$ & $0{,}746\pm0{,}074$ \\
+PCA + MI & CART & $0{,}834\pm0{,}125$ & $0{,}784\pm0{,}073$ & $0{,}849\pm0{,}074$ & $0{,}799\pm0{,}064$ \\
+\bottomrule
+\end{tabular}
+\caption{Robustesse : moyenne $\pm$ écart-type sur $5$ découpages (graines $42$, $7$, $21$, $99$, $123$).}
+\label{tab:multi}
+\end{table}
+
+Ces écarts-types matérialisent la variabilité, qui reste importante même après agrégation de $5$ découpages. La figure~\ref{fig:multiseed} compare le rappel et le F1 moyens, avec leurs barres d'erreur, pour chaque représentation et chaque modèle.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{05_multi_seed.png}
+\caption{Rappel et F1 sur le test (moyenne $\pm$ écart-type sur $5$ découpages) pour Naive Bayes et CART sur les quatre représentations.}
+\label{fig:multiseed}
+\end{figure}
+
+\subsection{Validation externe}
+
+Le tableau~\ref{tab:external} et la figure~\ref{fig:external} présentent la validation externe. Sur le jeu hongrois ($n=294$, $36{,}1\,\%$ de malades, $10$ variables sur $13$), le modèle atteint une accuracy de $83{,}0\,\%$, un rappel de $66{,}0\,\%$, une spécificité de $92{,}6\,\%$, un F1 de $0{,}737$ et une AUC de $0{,}813$. Il bat nettement la baseline majoritaire ($63{,}9\,\%$). Le taux de vrais positifs reste perfectible : sur $106$ malades, $36$ sont manqués, ce qui traduit un compromis orienté vers la spécificité.
+
+Sur le jeu suisse ($n=123$, $93{,}5\,\%$ de malades, $11$ variables sur $13$), l'accuracy est de $74{,}0\,\%$, le rappel de $74{,}8\,\%$, la spécificité de $62{,}5\,\%$, le F1 de $0{,}843$ et l'AUC de $0{,}686$. Le modèle \textbf{ne bat pas} la baseline majoritaire en accuracy ($93{,}5\,\%$), car il prédit « malade » pour la majorité des patients et se trompe sur $29$ des $115$ malades. En revanche, son balanced accuracy ($68{,}6\,\%$) et son rappel montrent qu'il n'est pas trivial. Ce résultat s'explique par le déséquilibre extrême du jeu suisse et par un décalage de distribution : le cholestérol est totalement absent après conversion des zéros en valeurs manquantes ($100\,\%$), \texttt{ca} manque à $95{,}9\,\%$, \texttt{fbs} à $61{,}0\,\%$, \texttt{thal} à $42{,}3\,\%$ et \texttt{slope} à $13{,}8\,\%$. Sur le jeu hongrois, \texttt{ca} manque à $99{,}0\,\%$, \texttt{thal} à $90{,}5\,\%$ et \texttt{slope} à $64{,}6\,\%$.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrlcccccccc}
+\toprule
+Jeu & $n$ & \% malades & Var. & Politique & Acc. & Bal. acc. & Rappel & Spéc. & Préc. & F1 & AUC & Baseline maj. \\
+\midrule
+Hongrie & 294 & 36,1 & 10/13 & \texttt{drop\_0.5} & 0,830 & 0,793 & 0,660 & 0,926 & 0,833 & 0,737 & 0,813 & 0,639 \\
+Suisse & 123 & 93,5 & 11/13 & \texttt{drop\_0.8} & 0,740 & 0,686 & 0,748 & 0,625 & 0,966 & 0,843 & 0,686 & 0,935 \\
+\bottomrule
+\end{tabular}%
+}
+\caption{Validation externe avec le processus figé (CART après PCA, seuil externe $0{,}44$ choisi sur la CV Cleveland pour la politique d'imputation retenue). La cible est retirée avant la prédiction.}
+\label{tab:external}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{06_validation_comparaison.png}
+\caption{Comparaison des métriques sur les jeux externes hongrois et suisse.}
+\label{fig:external}
+\end{figure}
+
+\textbf{Comparaison CART / Naive Bayes sur la Suisse.} Une analyse complémentaire (seuils calibrés sur Cleveland) donne, sur le jeu suisse, un F1 de $0{,}843$ pour CART et de $0{,}868$ pour Naive Bayes, mais la spécificité de Naive Bayes chute à $0{,}375$ contre $0{,}625$ pour CART, avec une AUC de $0{,}608$ contre $0{,}686$. CART reste donc un compromis plus équilibré, même si Naive Bayes a un rappel légèrement supérieur ($0{,}800$ contre $0{,}748$).
+
+\subsection{Synthèse des résultats}
+
+Sur Cleveland, les modèles apprennent réellement : le rappel et le F1 dépassent largement ceux de la baseline, et l'AUC de Naive Bayes atteint $0{,}949$ sur le test de référence. Le choix du modèle dépend de l'objectif : Naive Bayes sur les variables brutes maximise le F1 et l'AUC, tandis que CART après PCA maximise le rappel moyen et paraît plus adapté à un objectif de dépistage, au prix d'une variance plus élevée. La PCA et l'information mutuelle ne produisent pas de gain systématique : elles simplifient le modèle mais peuvent supprimer de l'information utile, surtout pour Naive Bayes. Enfin, la validation externe montre que la généralisation n'est pas acquise : le modèle transfère bien sur le jeu hongrois, mais pas en accuracy sur le jeu suisse, dont la prévalence et les valeurs manquantes sont très différentes.
+
+\section{Discussion}\label{sec:discussion}
+
+\subsection{Effet de chaque étape}
+
+\textbf{Standardisation.} Les résultats de Naive Bayes et CART sont identiques entre « Brutes » et « Standardisées » : CART est invariant à l'échelle et Naive Bayes est appliqué après un \texttt{MinMaxScaler}. La standardisation ne sert donc pas directement ces deux modèles ; son rôle est de rendre la PCA pertinente, car la PCA est sensible aux échelles.
+
+\textbf{PCA.} La PCA a un effet opposé selon le modèle. Elle dégrade fortement Naive Bayes (rappel multi-graines $0{,}799\to0{,}518$, F1 $0{,}783\to0{,}657$) : les composantes non supervisées ne respectent pas l'hypothèse d'indépendance conditionnelle de Naive Bayes et mélangent des variables de natures différentes. Elle améliore au contraire CART (rappel $0{,}727\to0{,}842$, F1 $0{,}703\to0{,}784$), probablement en réduisant le bruit et la colinéarité. C'est l'un des principaux enseignements du projet : la PCA n'est pas une étape « neutre » et doit être évaluée par modèle.
+
+\textbf{Information mutuelle.} La sélection réduit la dimension de $16$ à $8$ composantes. Elle ne dégrade pas CART (rappel $0{,}842\to0{,}834$, F1 identique à $0{,}784$) mais dégrade Naive Bayes (rappel $0{,}518\to0{,}468$, F1 $0{,}657\to0{,}613$). Son intérêt est donc surtout la simplicité et l'interprétabilité, pas le gain de performance. Elle pourrait être recalibrée (nombre de composantes, seuil) ou remplacée par une sélection intégrée au modèle.
+
+\textbf{Baseline.} La baseline majoritaire a une accuracy d'environ $55\,\%$ mais un rappel et un F1 nuls : elle illustre le piège de l'accuracy en présence de classes déséquilibrées ou d'enjeu médical. Tous les modèles la battent sur le rappel et le F1, ce qui confirme l'utilité de l'apprentissage.
+
+\subsection{Naive Bayes contre CART}
+
+Naive Bayes sur les variables brutes est le meilleur modèle sur le F1 de validation croisée et sur l'AUC du test de référence ($0{,}949$). Il est simple, rapide et stable en F1 ($0{,}783\pm0{,}070$). En revanche, son rappel moyen ($0{,}799\pm0{,}115$) est inférieur à celui de CART après PCA ($0{,}842\pm0{,}133$). Pour un objectif de dépistage, où l'on cherche à minimiser les faux négatifs, CART après PCA est donc un candidat sérieux, mais sa variance est plus élevée et son AUC plus faible. Le choix final dépendrait du coût relatif d'un faux négatif et d'un faux positif, ainsi que de la possibilité de calibrer le seuil de décision.
+
+\subsection{Validation externe et généralisation}
+
+La validation externe est indispensable : elle révèle que de bons résultats sur Cleveland ne garantissent pas un bon transfert. Le jeu hongrois, plus équilibré ($36{,}1\,\%$ de malades), est bien traité : accuracy $83{,}0\,\%$, rappel $66{,}0\,\%$ et spécificité $92{,}6\,\%$. Le jeu suisse, très déséquilibré ($93{,}5\,\%$ de malades) et fortement incomplet, met le modèle en difficulté : l'accuracy ($74{,}0\,\%$) est inférieure à la baseline majoritaire ($93{,}5\,\%$), même si le balanced accuracy ($68{,}6\,\%$) et le rappel ($74{,}8\,\%$) restent informatifs. Ce comportement est cohérent avec un modèle qui a appris une frontière orientée vers la spécificité sur Cleveland et qui, face à une prévalence très différente, produit de nombreux faux positifs. La conversion des cholestérols nuls en valeurs manquantes sur le jeu suisse (puis $100\,\%$ de manquants) et l'absence de \texttt{ca} ($95{,}9\,\%$) limitent mécaniquement la performance.
+
+\subsection{Limites}
+
+\begin{itemize}
+  \item \textbf{Taille de l'échantillon.} Avec $297$ patients et $46$ patients en test, les métriques varient fortement d'un découpage à l'autre ; l'étude multi-graines le montre clairement.
+  \item \textbf{Validité de la validation croisée.} La PCA, l'information mutuelle et le prétraitement sont ajustés sur tout le train avant la validation croisée, et non à l'intérieur de chaque pli. Le score de validation croisée peut donc être légèrement optimiste. Le test, lui, reste intact.
+  \item \textbf{Implémentation de l'information mutuelle.} Elle est calculée hors Spark avec scikit-learn, puis réinjectée avec \texttt{VectorSlicer}. Ce choix est autorisé par le sujet mais introduit une étape non distribuée.
+  \item \textbf{Seuil de décision.} Le CART peu profond ne produit que $10$ probabilités hors-pli distinctes ; le réglage du seuil entre $0{,}30$ et $0{,}70$ est donc sans effet pour l'arbre. Le seuil ne joue réellement que pour Naive Bayes.
+  \item \textbf{Validation externe exploratoire.} Les jeux hongrois et suisse ont été inspectés au cours du projet ; leurs étiquettes n'ont pas servi au choix du modèle, mais il ne s'agit pas d'un test aveugle définitivement vierge. Le jeu \emph{VA Long Beach} (\texttt{processed.va.data}) n'était pas disponible, ce qui empêche un test final totalement indépendant.
+  \item \textbf{Une seule base d'entraînement.} Cleveland provient d'un seul centre ; la généralisation à d'autres hôpitaux, d'autres codages et d'autres prévalences n'est pas garantie.
+  \item \textbf{Pas de calibration probabiliste.} Les probabilités de Naive Bayes et de CART ne sont pas calibrées ; l'AUC reste informative, mais les probabilités ne doivent pas être interprétées comme des risques cliniques.
+\end{itemize}
+
+\subsection{Pistes d'amélioration}
+
+\begin{itemize}
+  \item Mettre en place une \textbf{validation croisée imbriquée} (nested CV) pour que la PCA, la sélection et le réglage soient refaits dans chaque pli et obtenir une estimation non biaisée.
+  \item \textbf{Calibrer les probabilités} (Platt, isotonique) et étudier des seuils coût-sensibles orientés rappel, avec une courbe précision--rappel.
+  \item Utiliser des modèles d'ensemble (Random Forest, GBT) ou une régression logistique régularisée, et comparer avec CART et Naive Bayes.
+  \item Ajouter des \textbf{indicateurs de valeurs manquantes} et une imputation plus riche (KNN, MICE) pour la validation externe.
+  \item Évaluer la \textbf{stabilité de la sélection} (bootstrap, informations mutuelles répétées) et l'importance des variables (SHAP, importance des arbres).
+  \item Obtenir le jeu \emph{VA Long Beach} et d'autres cohortes pour un test externe véritablement aveugle, avec une analyse par sous-groupes (sexe, âge).
+  \item Explorer un mode \textbf{dépistage} avec abstention : ne pas conclure lorsque trop de variables sont manquantes, plutôt que de forcer une prédiction.
+\end{itemize}
+
+\section{Conclusion}\label{sec:conclusion}
+
+Ce projet a mis en œuvre la chaîne complète demandée sur le jeu Cleveland avec Spark MLlib : analyse exploratoire, imputation, one-hot, standardisation, PCA, information mutuelle, Naive Bayes et CART, baseline majoritaire, validation croisée stratifiée à 5 plis et test séparé. Les résultats montrent que les modèles apprennent réellement et dépassent largement la baseline sur le rappel et le F1. Naive Bayes sur les variables brutes est le meilleur choix si l'on privilégie le F1 et l'AUC (F1 test $0{,}821$, AUC $0{,}949$), tandis que CART après PCA est le meilleur choix si l'on privilégie le rappel moyen ($0{,}842\pm0{,}133$), au prix d'une variance plus élevée. La PCA et l'information mutuelle ne sont pas des gains automatiques : leur effet dépend du classifieur. La validation externe rappelle enfin que la généralisation est fragile : le modèle transfère bien sur le jeu hongrois, mais pas en accuracy sur le jeu suisse, très déséquilibré et incomplet. Les prolongements naturels sont la validation croisée imbriquée, la calibration des probabilités, l'étude de seuils coût-sensibles et l'obtention du jeu VA Long Beach pour un test externe véritablement indépendant.
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}

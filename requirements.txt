@@ -1,0 +1,9 @@
+# Environnement testé (Python 3.11, Java 17)
+pyspark==4.3.0
+numpy==2.4.6
+pandas==3.1.2
+matplotlib==3.11.2
+seaborn==0.13.2
+scikit-learn==1.9.1
+jupyter==1.1.1
+ipywidgets==8.1.9
