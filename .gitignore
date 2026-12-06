@@ -25,6 +25,10 @@ derby.log
 *.fdb_latexmk
 *.fls
 
+# Scratch scripts and dumps from local experiments
+_proto_*.py
+*_dump.txt
+
 # OS / éditeurs
 .DS_Store
 Thumbs.db

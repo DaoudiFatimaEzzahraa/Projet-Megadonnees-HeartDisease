@@ -1,81 +1,53 @@
 # Projet Mégadonnées — Heart Disease Cleveland (Groupe 3)
 
-Classification binaire de patients sains / atteints de maladie coronarienne à partir du jeu
-**Heart Disease Cleveland (UCI)**. La chaîne imposée est implémentée de bout en bout avec
-**Apache Spark MLlib** : imputation médiane, encodage one-hot, standardisation, PCA,
-sélection par information mutuelle, puis **Naive Bayes** et **arbre de décision CART**, avec
-une **baseline majoritaire**. Réglage par validation croisée stratifiée à 5 plis et jeu de test séparé.
+Classification binaire sur le jeu Cleveland de l’UCI. Le notebook compare Naive Bayes et CART sur les représentations brutes, standardisées, PCA et PCA + information mutuelle, avec une baseline majoritaire, une validation croisée stratifiée à 5 plis et un jeu de test séparé.
 
-## Résultats clés
-
-Métriques principales : **rappel** de la classe « malade » et **F1** (un faux négatif est plus grave
-qu'un faux positif en contexte médical).
-
-| Expérience | Résultat |
-|---|---|
-| Modèle retenu sur le F1 de validation croisée | Naive Bayes, variables brutes |
-| Test de référence (graine 42, 46 patients) | Rappel 0,762 · F1 0,821 · AUC 0,949 · Accuracy 0,848 |
-| Meilleur rappel moyen (5 découpages) | CART après PCA : 0,842 ± 0,133 |
-| Validation externe Hongrie (n = 294) | Accuracy 83,0 % contre 63,9 % pour la baseline |
-| Validation externe Suisse (n = 123) | Accuracy 74,0 % contre 93,5 % pour la baseline (décalage de distribution) |
+Le meilleur F1 de validation croisée du benchmark Cleveland est celui de Naive Bayes multinomial sur les variables brutes (0,823). Le modèle figé pour la validation externe est un CART après PCA. Les résultats externes sont enregistrés dans `resultats/resultats_validation_externe.csv`.
 
 ## Structure du dépôt
 
+```text
+data/                         Jeux Cleveland, Hongrie, Suisse et VA Long Beach
+notebooks/Projet_HeartDisease.ipynb
+rapport/rapport_groupe3.tex   Source LaTeX et figures dans rapport/figures/
+resultats/                    CSV de référence, multi-graines et validation externe
+scripts/check_report_tables.py Vérifie les tableaux du rapport contre les CSV
+docs/                          Consignes, notes et guide de soutenance
 ```
-.
-├── data/                         # Jeux de données
-│   ├── heart_cleveland_upload.csv
-│   ├── processed.hungarian.data
-│   └── processed.switzerland.data
-├── notebooks/
-│   └── Projet_HeartDisease.ipynb # Notebook complet (EDA -> validation externe)
-├── rapport/
-│   ├── rapport_groupe3.tex       # Rapport LaTeX (bibliographie intégrée)
-│   └── figures/                  # Figures du rapport (01 à 06)
-├── resultats/                    # Sorties CSV (référence, multi-graines, validation externe)
-└── docs/
-    ├── consignes_projet.md       # Consignes du projet
-    └── notes_validation.md       # Notes détaillées sur la validation externe
-```
+
+Les figures du rapport sont des PNG dans `rapport/figures/`. Les mesures numériques sont dans `resultats/*.csv`.
 
 ## Installation
 
-Prérequis : **Python 3.11+**, **Java 17** (ou 21) pour Spark, et Jupyter.
+Prérequis : Python 3.11, Java 17 et Jupyter. Configurer `JAVA_HOME` vers le JDK 17, puis installer les versions utilisées par le projet :
 
 ```bash
 pip install -r requirements.txt
 ```
 
-## Exécution du notebook
+## Exécuter le notebook
 
-```bash
-jupyter notebook notebooks/Projet_HeartDisease.ipynb
-```
+Ouvrir `notebooks/Projet_HeartDisease.ipynb` dans Jupyter et exécuter les cellules dans l’ordre, après un redémarrage du noyau. Le notebook part de la racine du dépôt, ou s’y replace automatiquement s’il est lancé depuis `notebooks/`.
 
-Le notebook se replace automatiquement à la racine du dépôt s'il est lancé depuis `notebooks/`.
-Les chemins sont relatifs à la racine (`data/`, `rapport/figures/`, `resultats/`). La section 8
-propose une démonstration interactive (prédiction sur un patient et validation externe).
+Le parcours suit l’EDA, le prétraitement, la PCA, l’information mutuelle, le benchmark, l’évaluation et la robustesse multi-graines, puis la démonstration d’évaluation externe. La cellule multi-graines reprend `resultats/resultats_par_seed.csv` et ne recalcule que les graines absentes.
 
-> Sur Google Colab / Databricks, installer au préalable `pyspark`, `scikit-learn` et `ipywidgets`
-> puis adapter le chemin Java si nécessaire.
+## Démonstration d’import en direct
+
+Dans la section **8.3b**, téléverser un fichier CSV ou `.data` avec le bouton d’import, ou choisir un fichier local. Les sections **8.4–8.6** présentent les colonnes retenues, les prédictions, les métriques et la comparaison CART / Naive Bayes quand les étiquettes sont disponibles. La section **8.8** montre aussi la prédiction pour des patients saisis manuellement.
+
+## Mémoire limitée
+
+Sur un ordinateur avec peu de mémoire, le notebook configure Spark avec 2 Go pour le driver, un seul worker local, quatre partitions de mélange et une exécution séquentielle du `CrossValidator`. N’exécuter qu’un seul noyau Spark à la fois et arrêter le noyau à la fin de la session.
 
 ## Rapport
 
-Le rapport est fourni en LaTeX : `rapport/rapport_groupe3.tex`, avec les figures dans
-`rapport/figures/`. La bibliographie est générée automatiquement (bloc `filecontents`).
+La source LaTeX est `rapport/rapport_groupe3.tex`, avec les figures dans `rapport/figures/`. Compiler avec pdfLaTeX et BibTeX (Overleaf ou installation LaTeX locale). Le dépôt ne contient pas de PDF compilé actuellement.
 
-Compilation recommandée (Overleaf ou local) : **pdfLaTeX + BibTeX**. Sur Overleaf, importer le
-contenu du dossier `rapport/` (le `.tex` et le dossier `figures/`).
+## Jeux de données
 
-## Données
-
-- **Cleveland** : 297 patients, 13 variables explicatives + cible `condition` (0 = sain, 1 = malade).
+- **Cleveland** : 297 patients, 13 variables explicatives et cible `condition` (0 = sain, 1 = malade).
 - **Hongrie** : 294 patients, valeurs manquantes notées `?`.
-- **Suisse** : 123 patients, valeurs manquantes notées `?` (jeu très déséquilibré).
-- **VA Long Beach** (`processed.va.data`) : non disponible, donc non évalué.
-
-## Auteur
-
-Groupe 3 — Daoudi Fatima Ezzahraa.
+- **Suisse** : 123 patients, jeu très déséquilibré et incomplet.
+- **VA Long Beach** : 200 étiquettes valides dans `data/processed.va.data`; une validation externe avec le processus figé est enregistrée dans les résultats.
 
 Projet Mégadonnées, année universitaire 2026–2027.
