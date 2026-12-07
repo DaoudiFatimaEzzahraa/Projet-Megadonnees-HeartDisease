@@ -84,7 +84,7 @@
 }
 \end{filecontents*}
 
-\title{\textbf{Classification de la maladie coronarienne sur le jeu Cleveland UCI}\\[2mm]
+\title{\textbf{Classification de la maladie cardiaque sur le jeu Cleveland UCI}\\[2mm]
 \large Projet Mégadonnées -- Groupe 3\\[1mm]
 \large Pipeline Spark ML : prétraitement, PCA, information mutuelle, Naive Bayes et CART}
 \author{Fatima Ezzahraa Daoudi}
@@ -95,10 +95,10 @@
 \maketitle
 
 \begin{abstract}
-Ce rapport étudie la classification de la maladie coronarienne sur Cleveland (297 patients, 13 variables) avec la chaîne Spark imposée, une validation croisée stratifiée à 5 plis et un test séparé. Le meilleur F1 CV du benchmark de huit combinaisons est obtenu par Naive Bayes multinomial sur les variables brutes ($0{,}823$). Le modèle retenu pour le déploiement externe est distinct : CART après PCA. Sur Cleveland, CART après PCA donne le meilleur rappel moyen sur cinq graines ($0{,}842\pm0{,}133$). La validation externe donne une accuracy de $83{,}0\,\%$ en Hongrie, $74{,}0\,\%$ en Suisse et $78{,}5\,\%$ sur VA Long Beach. Sur VA, le rappel atteint $91{,}3\,\%$, mais la spécificité n'est que de $41{,}2\,\%$ ; les résultats suisses montrent aussi les limites d'une forte asymétrie des classes et d'un faible nombre de patients sains.
+Ce rapport étudie la classification de la maladie cardiaque sur Cleveland (297 patients, 13 variables) avec la chaîne Spark imposée, une validation croisée stratifiée à 5 plis et un test séparé. Le meilleur F1 CV du benchmark de huit combinaisons est obtenu par Naive Bayes multinomial sur les variables brutes ($0{,}823$). Le modèle retenu pour le déploiement externe est distinct : CART après PCA. Sur Cleveland, CART après PCA donne le meilleur rappel moyen sur cinq graines ($0{,}842\pm0{,}133$). La validation externe donne une accuracy de $83{,}0\,\%$ en Hongrie, $74{,}0\,\%$ en Suisse et $78{,}5\,\%$ sur VA Long Beach. Sur VA, le rappel atteint $91{,}3\,\%$, mais la spécificité n'est que de $41{,}2\,\%$ ; les résultats suisses montrent aussi les limites d'une forte asymétrie des classes et d'un faible nombre de patients sains.
 \end{abstract}
 
-\noindent\textbf{Mots-clés :} maladie coronarienne, Spark MLlib, PCA, information mutuelle, Naive Bayes, CART, rappel, validation croisée, validation externe.
+\noindent\textbf{Mots-clés :} maladie cardiaque, Spark MLlib, PCA, information mutuelle, Naive Bayes, CART, rappel, validation croisée, validation externe.
 
 \section{Introduction}
 
